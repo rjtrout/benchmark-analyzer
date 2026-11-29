@@ -13,7 +13,7 @@ Please refer to the sections `Limitations`, `Automation`, and `AI usage` for the
 
 The dataset that I chose to reproduce is the Hugging Face Open ASR Leaderboard, and in particular the headlining number. I used the top five open-weight models and the open benchmarks (not private) because of access to their transcriptions in the Hugging Face bucket, which makes reproduction easy for anyone to copy and emulate.
 
-I chose the entirely of these benchmarks, so no subset was chosen, and it is as large as what they include (except for the private, which by it's very nature I do not have).
+I chose the entirety of these benchmarks, so no subset was chosen, and it is as large as what they include (except for the private, which by it's very nature I do not have).
 
 I was able to recreate it for all the models except for Nemotron, which seems to publish different figures than what is on the main page. From AI research: "The public files were uploaded on 14 November, four days before the leaderboard's code gained support for this build, so those seven figures may be from a later run whose transcripts were not published."
 
@@ -36,7 +36,7 @@ Numerals are the same as fillers except that information is also lost. The term 
 
 Compounds do not have an outsized influence, but are worth thinking about for downstream systems being able to ingest properly.
 
-Regional spelling and alt spellings also don't have an outsized influence on the benchmarks, but this will have a larger effect when dealing with non-American spellings, since models will likely produce American spellings. In addition, it is problematic to curate a hand-made or crawled list of variations. Not only does it introduce the possibility of mistakes, but while it might not be an infinite list, it likely is ever growing. There is also the issue of spelling mistakes in the reference or even propagated to ASR systems leading to wrong normalization.
+Regional spelling and alt spellings also don't have an outsized influence on the benchmarks, but this will have a larger effect when dealing with non-American spellings, since models will likely produce American spellings. In addition, it is problematic to curate a hand-made or crawled list of variations. Not only does it introduce the possibility of mistakes, but while it might not be an infinite list, it likely is ever growing. There is also the issue of spelling mistakes in the reference or even propagated to ASR systems (through uncleaned data) leading to misappliation of normalization.
 
 I added four from analysis of the actual benchmarks:
 
@@ -67,7 +67,7 @@ There are two sources of metadata in this study: those that are given and those 
 
 For the description of this metadata, Earnings22 is removed from the discussion since audio files were long earnings calls and not derived from the individual clips. Most trends come from GigaSpeech because of its size (35 hours) compared to the other benchmarks, unless otherwise noted. This allows more statistical power for its results.
 
-- **Duration**: How long the audio is in seconds. These tend to skew shorter, as is the classic marker of benchmarks and ASR systems. Long queries have a higher tendency to have issues, which could be because of compounding errors in the transcription or probability over the time of the query. There does seem to be a trend to 
+- **Duration**: How long the audio is in seconds. These tend to skew shorter, as is the classic marker of benchmarks and ASR systems. Long queries have a higher tendency to have issues, which could be because of compounding errors in the transcription or probability over the time of the query.
 - **Sample rate**: This tends to be even across benchmarks, with the exception of URGENT 2024, which had the particular quality of a larger sample rate being associated with a worse WER. After researching this, these tended to be a particular subset of queries from the same source, so sample rate may not affect anything but it might be the underlying conditions of those clips. In general, lower sample rate is associated with lower scores because more acoustic information is missing.
 
 - **Ref words**: The number of words in the reference. Same trend as duration.
@@ -116,6 +116,7 @@ A note on binning for metadata slices: the number of bins should correspond to t
 - No medical or keyterm recall testing. This is a huge untouched aspect: accurately getting drug names or account numbers.
 - I focused on acoustic conditions as my derived metadata, but there is a whole other wealth of information that can be gleaned from real production data, such as location, accent, device, known use case, etc.
 - The types of errors are not represented in the project as is (mentioned in future work)
+- Because this is open-source data benchmarks, there is no concern with LLM usage with analyzing the data, but when private data, steps need to be take to protect sensitive or PII information.
 
 ## Automation
 
