@@ -3,7 +3,9 @@
 Two premade slices side by side, each of a benchmark of its own, with a line per model. A
 number is cut into bins, drawn where their test cases are, so the higher values are further right.
 Under each chart are the numbers behind it, and examples: the test cases of any one bin, ten
-at a time, each with its reference, what a model wrote for it, and its audio to play.
+at a time, each with its reference, what a model wrote for it, and its audio to play. One
+test case can be found by its id or audio file name: the chart marks where it sits, and a
+panel under it has its reference, its audio, and what each model wrote.
 """
 
 from __future__ import annotations
@@ -137,8 +139,100 @@ def examples(
         audio_cell.caption(row["audio_path"])
 
 
+def find(project: page.Project, key: str, benchmark_id: str) -> str | None:
+    """A box to find one test case of the benchmark by part of its id or audio file name. Returns its id, or None."""
+    sought = st.text_input(
+        "Find a test case",
+        key=f"slices_{key}_find",
+        placeholder="Part of its id or audio file name",
+        help="The chart marks where the test case sits, and a panel under the chart has its reference, its audio and what each model wrote.",
+    )
+    sought = sought.strip()
+    if not sought:
+        return None
+    found, in_all = queries.found_test_cases(project.root, project.stamp, benchmark_id, sought)
+    if not found:
+        st.caption(f"No test case of {benchmark_id} has that in its id or audio file name.")
+        return None
+    if in_all == 1:
+        return found[0]
+    label = f"{in_all:,} test cases match"
+    if in_all > len(found):
+        label += f": the first {len(found)}"
+    return st.selectbox(label, found, key=f"slices_{key}_found")
+
+
+def places(project: page.Project, by: str, benchmark_id: str, rows: queries.Rows, shared: Shared, test_case_id: str) -> dict[str, dict]:
+    """Where a test case sits in each drawn model's slice. A model with no score for it is left out."""
+    found = {}
+    for system_id in unique(row["system"] for row in rows):
+        place = queries.slice_place(
+            project.root,
+            project.stamp,
+            system_id,
+            benchmark_id,
+            shared.normalizer_id,
+            shared.metric_id,
+            by,
+            shared.bins,
+            test_case_id,
+        )
+        if place is not None:
+            found[system_id] = place
+    return found
+
+
+def found_test_case(project: page.Project, by: str, rows: queries.Rows, shared: Shared, y_title: str, placed: dict[str, dict]) -> None:
+    """One test case: where it sits in the slice, its reference and audio, and each model's score and transcript of it."""
+    first = next(iter(placed.values()))
+    title = slices.SLICES[by]
+    metric = METRIC_NAMES[shared.metric_id]
+    st.markdown(f"**{first['test_case_id']}**")
+    if first["field"] is None:
+        st.caption(f"It has no value for {title}, so it has no place on the chart. It is counted with the others that have none.")
+    elif by in FLAGS:
+        st.caption(f"{title}: {first['value']}. The dashed line on the chart is where it sits.")
+    else:
+        st.caption(f"{title}: {first['field']:g}, in the bin {first['value']}. The dashed line on the chart is where it sits.")
+
+    as_written, normalized = st.columns(2)
+    as_written.markdown("**reference as written**")
+    as_written.text(first["reference_as_written"])
+    normalized.markdown(f"**reference, {shared.normalizer_id}**")
+    normalized.text(first["reference"])
+
+    if first["audio_path"] is None:
+        st.caption("No audio: run ba fetch --audio")
+    else:
+        audio = project.paths.audio / first["audio_path"]
+        if audio.is_file():
+            st.audio(str(audio))
+        else:
+            st.caption("Audio not found on disk")
+        st.caption(first["audio_path"])
+
+    # The score of the bin it is in, for each model: what the chart draws there.
+    of_the_bin = {}
+    for row in rows:
+        of_the_bin[(row["system"], row["value"])] = row["score"]
+    # Each model under its short name, so the texts have the room.
+    labels = controls.model_labels(project)
+    table = []
+    for system_id, place in placed.items():
+        table.append(
+            {
+                "model": labels[system_id],
+                f"{metric} (%)": place["score"],
+                f"its bin's {y_title}": of_the_bin[(system_id, place["value"])],
+                "hypothesis as written": place["hypothesis_as_written"],
+                f"hypothesis, {shared.normalizer_id}": place["hypothesis"],
+            }
+        )
+    page.table(table, decimals=[f"{metric} (%)", f"its bin's {y_title}"])
+
+
 def side(project: page.Project, key: str, opens_on: str, offered: list[str], shared: Shared) -> None:
-    """One slice of one benchmark: its two choices, its chart, the numbers behind the chart, and examples."""
+    """One slice of one benchmark: its two choices, a box to find a test case, its chart, the numbers behind the chart, and examples."""
     premade = list(slices.SLICES)
     first, second = st.columns(2)
     by = first.selectbox(
@@ -150,6 +244,7 @@ def side(project: page.Project, key: str, opens_on: str, offered: list[str], sha
     )
     benchmark_id = second.selectbox("Benchmark", offered, key=f"slices_{key}_benchmark")
     title = slices.SLICES[by]
+    test_case_id = find(project, key, benchmark_id)
 
     runs = [run for run in controls.runs(project, [benchmark_id]) if run.system_id in shared.system_ids]
     rows, missing = queries.slice_rows(
@@ -167,10 +262,18 @@ def side(project: page.Project, key: str, opens_on: str, offered: list[str], sha
         return
 
     y_title = f"{METRIC_NAMES[shared.metric_id]}, {shared.agg} (%)"
+    # The test case that was found, in each model's slice, and where the chart marks it: at its own value.
+    placed = {}
+    marked = None
+    if test_case_id is not None:
+        placed = places(project, by, benchmark_id, rows, shared, test_case_id)
+    for place in placed.values():
+        if place["field"] is not None:
+            marked = place["field"] if by not in FLAGS else place["value"]
     # Test cases with no value for the field have no place on the chart. They are in the numbers below it.
     drawn = [row for row in rows if row["value"] != slices.NO_VALUE]
     try:
-        chart = charts.slice_lines(drawn, y_title, title, controls.model_colours(project), number=by not in FLAGS)
+        chart = charts.slice_lines(drawn, y_title, title, controls.model_colours(project), number=by not in FLAGS, marked=marked)
     except charts.NoData:
         note = f"No test case of {benchmark_id} has a value for {title}."
         if by in FROM_AUDIO:
@@ -179,6 +282,11 @@ def side(project: page.Project, key: str, opens_on: str, offered: list[str], sha
         return
     st.altair_chart(chart, width="stretch")
 
+    if test_case_id is not None and not placed:
+        st.caption(f"No model drawn here has a score for {test_case_id}.")
+    if placed:
+        with st.expander("Text case example", expanded=True):
+            found_test_case(project, by, rows, shared, y_title, placed)
     numbers = []
     for row in rows:
         numbers.append(

@@ -138,13 +138,21 @@ def model_lines(
 # ── a score against a field's values ─────────────────────────────────────────────────────
 
 
-def slice_lines(rows: Rows, y_title: str, x_title: str, colours: dict[str, str], number: bool) -> alt.Chart:
+def slice_lines(
+    rows: Rows,
+    y_title: str,
+    x_title: str,
+    colours: dict[str, str],
+    number: bool,
+    marked: float | str | None = None,
+) -> alt.Chart:
     """The score against a field's bins or values, with a line per model.
 
     A ``number`` has its bins on a number line, each where its test cases are (``at``), so the
     higher values are further right. A flag has false, then true. ``colours`` gives each
     model its colour, whichever are drawn. The chart is as wide as the column it is put in,
-    and has no legend: two of them share one, which the page draws.
+    and has no legend: two of them share one, which the page draws. ``marked`` is one test
+    case's own value for the field: a dashed line is drawn there, from top to bottom.
     """
     data = pd.DataFrame(list(rows))
     if data.empty:
@@ -171,8 +179,18 @@ def slice_lines(rows: Rows, y_title: str, x_title: str, colours: dict[str, str],
     ]
     base = alt.Chart(data).encode(x=x, y=y, color=colour, tooltip=tooltip)
 
-    lines_and_points = alt.layer(base.mark_line(), base.mark_point(filled=True, size=40))
-    return lines_and_points.properties(width="container", height=LARGE_HEIGHT)
+    layers = [base.mark_line(), base.mark_point(filled=True, size=40)]
+    if marked is not None:
+        if number:
+            marked_x = alt.X("at:Q")
+            the_marked = pd.DataFrame([{"at": marked}])
+        else:
+            marked_x = alt.X("value:N")
+            the_marked = pd.DataFrame([{"value": marked}])
+        # Grey, to be read on a light page and on a dark one.
+        rule = alt.Chart(the_marked).mark_rule(color="#888888", strokeDash=[6, 4], size=2)
+        layers.append(rule.encode(x=marked_x))
+    return alt.layer(*layers).properties(width="container", height=LARGE_HEIGHT)
 
 
 # ── what each rule family is worth ───────────────────────────────────────────────────────

@@ -3,7 +3,8 @@
 The slices are premade: one for each metadata field, with a number cut into bins. There is
 no minimum count. A score is shown however few test cases are behind it, with how many test
 cases and reference units it has beside it, so the reader can see what it rests on. The
-test cases behind any one bin can be read too, as examples.
+test cases behind any one bin can be read too, as examples, and one test case can be found
+by its name and placed in a slice.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ SLICES = {
 }
 BINS = 10  # how many bins a number is cut into, unless told otherwise
 EXAMPLES = 10  # how many examples of a bin are given at a time, unless told otherwise
+FOUND = 20  # how many test cases a search gives, unless told otherwise
 NO_VALUE = "(no value)"
 
 
@@ -192,6 +194,11 @@ def examples(
     in_order = sorted(rows, key=error_rate, reverse=highest_first)  # test cases level on score stay in list order
     shown = in_order[start : start + count]
 
+    return _with_texts(store, run, normalizer, shown), len(rows)
+
+
+def _with_texts(store: Store, run: Run, normalizer: Normalizer, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each of these score rows as its test case: its score, the two texts it compares, the same two as written, and its audio file."""
     references = normalized_references(store, run.benchmark_id, normalizer)
     hypotheses = normalized_hypotheses(store, run, normalizer)
     references_as_written = store.references.read(run.benchmark_id)
@@ -200,7 +207,7 @@ def examples(
     for test_case in store.test_cases.read(run.benchmark_id):
         audio_paths[test_case.test_case_id] = test_case.audio_path
     found = []
-    for row in shown:
+    for row in rows:
         test_case_id = row["test_case_id"]
         found.append(
             {
@@ -213,4 +220,46 @@ def examples(
                 "audio_path": audio_paths[test_case_id],
             }
         )
-    return found, len(rows)
+    return found
+
+
+def find(store: Store, benchmark_id: str, text: str, count: int = FOUND) -> tuple[list[str], int]:
+    """The test cases of a benchmark whose id or audio file name holds ``text``, in list order.
+
+    Case does not count. Returns the ids of the first ``count`` of them, and how many there are in all.
+    """
+    sought = text.lower()
+    found = []
+    for test_case in store.test_cases.read(benchmark_id):
+        audio_path = test_case.audio_path or ""
+        if sought in test_case.test_case_id.lower() or sought in audio_path.lower():
+            found.append(test_case.test_case_id)
+    return found[:count], len(found)
+
+
+def place(
+    store: Store,
+    run: Run,
+    normalizer: Normalizer,
+    metric_id: str = "wer",
+    by: str = "duration",
+    bins: int = BINS,
+    test_case_id: str = "",
+) -> dict[str, Any] | None:
+    """Where one test case sits in a run's slice, with what ``examples`` gives of it.
+
+    ``value`` is the bin or value it is in, as a row of ``slice_run`` names it, and ``field``
+    is its own value for the field: none, if it has no value. Returns None if the run has no
+    score for the test case.
+    """
+    for group in _groups(store, run, normalizer, metric_id, by, bins):
+        for row in group.rows:
+            if row["test_case_id"] != test_case_id:
+                continue
+            [found] = _with_texts(store, run, normalizer, [row])
+            found["value"] = group.label
+            for test_case in store.test_cases.read(run.benchmark_id):
+                if test_case.test_case_id == test_case_id:
+                    found["field"] = getattr(test_case, by)
+            return found
+    return None

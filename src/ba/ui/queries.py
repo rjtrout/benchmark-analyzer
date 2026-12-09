@@ -289,6 +289,31 @@ def slice_examples(
     return rows
 
 
+@st.cache_data(**CACHE)
+def found_test_cases(root: str, stamp: str, benchmark_id: str, text: str) -> tuple[list[str], int]:
+    """The first test cases of a benchmark whose id or audio file name holds ``text``, and how many there are in all."""
+    _, _, store = open_project(root)
+    return slices.find(store, benchmark_id, text)
+
+
+@st.cache_data(**CACHE)
+def slice_place(
+    root: str,
+    stamp: str,
+    system_id: str,
+    benchmark_id: str,
+    normalizer_id: str,
+    metric_id: str,
+    by: str,
+    bins: int,
+    test_case_id: str,
+) -> dict[str, Any] | None:
+    """Where one test case sits in a run's slice, with its score and texts. None if the run has no score for it."""
+    paths, _, store = open_project(root)
+    normalizer = normalizers(paths).get(normalizer_id)
+    return slices.place(store, Run(system_id, benchmark_id), normalizer, metric_id, by, bins, test_case_id)
+
+
 # ── metadata fields ──────────────────────────────────────────────────────────────────────
 
 # Fields that come from the reference text. On a set scored per session every chunk carries

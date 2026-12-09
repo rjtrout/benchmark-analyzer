@@ -789,6 +789,72 @@ def test_examples_are_of_a_model_that_is_switched_on(project):
     assert model.options == [SHORT[SECOND]] and model.value == SECOND
 
 
+# ── Slices: finding one test case ────────────────────────────────────────────────────────
+
+
+def marked(spec: dict) -> list[dict]:
+    """Where a slice chart marks a test case: the data rows of its rule layers. None, if nothing is marked."""
+    rows = []
+    for layer in spec.get("layer") or []:
+        mark = layer["mark"]["type"] if isinstance(layer["mark"], dict) else layer["mark"]
+        if mark == "rule":
+            rows.extend(spec["datasets"][layer["data"]["name"]])
+    return rows
+
+
+def found_test_case(at: AppTest, side: int = 0):
+    """The panel of the test case a side found, 0 the left and 1 the right."""
+    return [expander for expander in at.expander if expander.label == "Text case example"][side]
+
+
+def test_a_test_case_can_be_found_and_is_marked_where_it_sits_in_the_chart(project):
+    at = open_page("Slices")
+    at.number_input(key="slices_bins").set_value(2).run()
+    assert [marked(chart) for chart in charts(healthy(at))] == [[], []]
+    at.text_input(key="slices_left_find").set_value("mee067_0000300").run()
+    left, right = charts(healthy(at))
+    # The second test case is two seconds long: the left chart marks it there, and still draws its lines. The right is as it was.
+    assert [row["at"] for row in marked(left)] == [2.0] and marked(right) == []
+    assert {row["system"] for row in rows_of(left) if "system" in row} == {FIRST, SECOND}
+    panel = found_test_case(at)
+    texts = [text.value for text in panel.text]
+    # Its reference as written, and as the leaderboard's rules leave it.
+    assert texts == ["Is it twenty five?", "is it 25"]
+    said = "\n".join(element.value for element in [*panel.markdown, *panel.caption])
+    assert TEST_CASE_IDS[1] in said and "Duration (s): 2" in said and "1.00 to" in said
+    # A row to each model: its own score for this test case, and what it wrote.
+    table = table_with(at, "model", "hypothesis as written")
+    assert list(table["model"]) == [SHORT[FIRST], SHORT[SECOND]]  # under their short names, so the texts have the room
+    assert list(table["hypothesis as written"]) == ["is it 25", "Is it twenty five?"]
+    assert list(table["WER (%)"]) == [0.0, 0.0]
+
+
+def test_a_search_that_finds_nothing_says_so_and_marks_nothing(project):
+    at = open_page("Slices")
+    at.text_input(key="slices_left_find").set_value("no such file").run()
+    assert [marked(chart) for chart in charts(healthy(at))] == [[], []]
+    assert "No test case of ami-cleaned has" in page_text(at)
+    assert [expander.label for expander in at.expander].count("Text case example") == 0
+
+
+def test_a_search_that_finds_several_lets_one_be_picked(project):
+    at = open_page("Slices")
+    at.text_input(key="slices_left_find").set_value("EN2001a").run()
+    pick = healthy(at).selectbox(key="slices_left_found")
+    assert pick.options == TEST_CASE_IDS[:3] and pick.value == TEST_CASE_IDS[0]
+    assert [row["at"] for row in marked(charts(at)[0])] == [1.0]
+    pick.set_value(TEST_CASE_IDS[2]).run()
+    assert [row["at"] for row in marked(charts(healthy(at))[0])] == [6.0]
+
+
+def test_a_found_test_case_is_marked_on_a_flag_by_its_value(project):
+    at = open_page("Slices")
+    at.selectbox(key="slices_left_by").set_value("alphanumeric").run()
+    at.text_input(key="slices_left_find").set_value("mee067_0000300").run()
+    # "twenty five" is a number in words, so the second test case is on the true side.
+    assert [row["value"] for row in marked(charts(healthy(at))[0])] == ["true"]
+
+
 # ── Benchmark metadata ───────────────────────────────────────────────────────────────────
 
 

@@ -168,3 +168,46 @@ def test_examples_follow_a_metric_that_is_stored_as_a_rate(store, paths):
     with_semantic(store, normalizers(paths).get("leaderboard"), [0.1, 0.4, 0.2, 0.3])
     found, _ = examples(store, paths, metric_id="semantic", by="ref_words", value="4", count=4)
     assert [row["score"] for row in found] == pytest.approx([40.0, 30.0, 20.0, 10.0])
+
+
+# ── one test case: finding it, and where it sits in a slice ──────────────────────────────
+
+
+def test_a_test_case_is_found_by_part_of_its_id_whatever_the_case(store):
+    assert slices.find(store, "ami-cleaned", "mee067_0000300") == ([f"ami_cleaned/{DATA[1][0]}"], 1)
+    assert slices.find(store, "ami-cleaned", "no such thing") == ([], 0)
+
+
+def test_a_test_case_is_found_by_its_audio_file_name_too(store):
+    test_cases = store.test_cases.read("ami-cleaned")
+    test_cases[3].audio_path = "ami_cleaned/a-file-of-its-own.wav"
+    store.test_cases.write("ami-cleaned", test_cases)
+    assert slices.find(store, "ami-cleaned", "File-Of-Its-Own.wav") == ([f"ami_cleaned/{DATA[3][0]}"], 1)
+
+
+def test_a_search_gives_the_first_few_in_list_order_and_says_how_many_there_are(store):
+    assert slices.find(store, "ami-cleaned", "EN2001a", count=2) == ([f"ami_cleaned/{DATA[0][0]}", f"ami_cleaned/{DATA[1][0]}"], 3)
+
+
+def place(store, paths, **kwargs):
+    return slices.place(store, R1, normalizers(paths).get("leaderboard"), **kwargs)
+
+
+def test_a_test_case_has_a_place_in_a_slice_its_bin_its_value_and_its_own_score(store, paths):
+    low, high = [row["value"] for row in cut(store, paths, by="duration", bins=2)]
+    found = place(store, paths, by="duration", bins=2, test_case_id=f"ami_cleaned/{DATA[1][0]}")
+    # Two seconds long, so it is in the lower bin. One word of its four is missing.
+    assert (found["value"], found["field"], found["score"]) == (low, 2.0, 25.0)
+    assert (found["reference"], found["hypothesis"]) == ("alpha beta gamma delta", "alpha beta gamma")
+    found = place(store, paths, by="duration", bins=2, test_case_id=f"ami_cleaned/{DATA[2][0]}")
+    assert (found["value"], found["field"], found["score"]) == (high, 6.0, 0.0)
+    assert (found["reference_as_written"], found["reference"]) == ("is it twenty five", "is it 25")
+
+
+def test_a_test_case_with_no_value_for_the_field_is_placed_with_the_others_that_have_none(store, paths):
+    found = place(store, paths, by="snr_given", test_case_id=f"ami_cleaned/{DATA[0][0]}")
+    assert (found["value"], found["field"]) == (slices.NO_VALUE, None)
+
+
+def test_a_test_case_the_run_has_no_score_for_has_no_place(store, paths):
+    assert place(store, paths, by="duration", test_case_id="ami_cleaned/not-there") is None
