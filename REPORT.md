@@ -73,7 +73,7 @@ This benchmark was created from "unscripted dual-channel spontaneous conversatio
 | --- | ---- | --- | -- |
 | monsoon_en_in/94618075_41_13_44_7.wav | our topic is resting for a locale event | locale | spelling issue |
 | monsoon_en_in/98036012_284_07_285_3.wav | you are not audiable | audiable | spelling issue |
-| monsoon_en_in/13581281_331_29_344_94.wav | crush that groundnuts and some chillies | chillies | regional spelling |
+| monsoon_en_in/13581281_331_29_344_94.wav | ... crush that groundnuts and some chillies | chillies | regional spelling |
 
 ### AMI (8 hours)
 
