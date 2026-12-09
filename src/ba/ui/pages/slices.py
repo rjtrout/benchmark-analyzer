@@ -108,7 +108,7 @@ def examples(
         "and beside them as the benchmark and the model wrote them."
     )
     # A row to each test case, so each can have its own player. A table cannot hold one.
-    widths = [1, 3, 3, 3, 3, 2]
+    widths = [1, 3, 3, 3, 2]
     header = st.columns(widths)
     header[0].markdown(f"**{metric} (%)**")
     header[1].markdown("**reference as written**")
