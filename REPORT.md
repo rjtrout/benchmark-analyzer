@@ -203,7 +203,6 @@ Fetching data from Hugging Face and the UI with Streamlit I left mostly alone si
 
 ## Future work
 
-- Clip grabber w/results to look at information at the particular query (though using AI directly on the data does well with the structure I have set up with the scores/transcriptions)
 - Word confusion pairs and types of errors
 - Classifying types of test cases
 - Collect real-world noisy data
