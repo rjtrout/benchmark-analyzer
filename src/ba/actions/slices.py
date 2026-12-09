@@ -176,12 +176,14 @@ def examples(
     start: int = 0,
     count: int = EXAMPLES,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Test cases of one bin or value of a slice, each with its score, the two texts it compares and its audio file.
+    """Test cases of one bin or value of a slice, each with its score, the two texts it compares, the same two as written, and its audio file.
 
     ``value`` names the bin or value, as a row of ``slice_run`` does. Its test cases are put
     in the order of their own score, the highest first unless told otherwise, and ``count``
     of them are given, from place ``start``. Returns them, and how many test cases the bin
-    holds in all. The texts are as the normalizer leaves them: what the score is of.
+    holds in all. ``reference`` and ``hypothesis`` are as the normalizer leaves them: what the
+    score is of. ``reference_as_written`` and ``hypothesis_as_written`` are as the benchmark and
+    the model wrote them.
     """
     rows = []
     for group in _groups(store, run, normalizer, metric_id, by, bins):
@@ -192,6 +194,8 @@ def examples(
 
     references = normalized_references(store, run.benchmark_id, normalizer)
     hypotheses = normalized_hypotheses(store, run, normalizer)
+    references_as_written = store.references.read(run.benchmark_id)
+    hypotheses_as_written = store.hypotheses.read(run)
     audio_paths = {}  # each test case's audio file, relative to data/audio; none until the audio is fetched
     for test_case in store.test_cases.read(run.benchmark_id):
         audio_paths[test_case.test_case_id] = test_case.audio_path
@@ -204,6 +208,8 @@ def examples(
                 "score": 100.0 * error_rate(row),
                 "reference": references[test_case_id],
                 "hypothesis": hypotheses[test_case_id],
+                "reference_as_written": references_as_written[test_case_id],
+                "hypothesis_as_written": hypotheses_as_written[test_case_id],
                 "audio_path": audio_paths[test_case_id],
             }
         )

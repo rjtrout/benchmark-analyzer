@@ -104,18 +104,26 @@ def examples(
     metric = METRIC_NAMES[shared.metric_id]
     st.caption(
         f"{start + 1} to {start + len(shown)} of {in_all:,} test cases, by each one's own {metric}. "
-        f"The texts are shown as the {shared.normalizer_id} normalizer leaves them, which is what the score compares."
+        f"The reference and hypothesis are shown as the {shared.normalizer_id} normalizer leaves them, which is what the score compares, "
+        "and beside them as the benchmark and the model wrote them."
     )
     # A row to each test case, so each can have its own player. A table cannot hold one.
-    widths = [1, 3, 3, 3]
+    widths = [1, 3, 3, 3, 3, 2]
     header = st.columns(widths)
     header[0].markdown(f"**{metric} (%)**")
-    header[1].markdown("**reference**")
-    header[2].markdown("**hypothesis**")
-    header[3].markdown("**audio**")
+    header[1].markdown("**reference as written**")
+    header[2].markdown("**reference**")
+    header[3].markdown("**hypothesis**")
+    header[4].markdown("**audio**")
     for row in shown:
-        score_cell, reference_cell, hypothesis_cell, audio_cell = st.columns(widths)
+        cells = st.columns(widths)
+        score_cell = cells[0]
+        reference_as_written_cell = cells[1]
+        reference_cell = cells[2]
+        hypothesis_cell = cells[3]
+        audio_cell = cells[4]
         score_cell.text(f"{row['score']:.2f}")
+        reference_as_written_cell.text(row["reference_as_written"])
         reference_cell.text(row["reference"])
         hypothesis_cell.text(row["hypothesis"])
         if row["audio_path"] is None:

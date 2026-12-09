@@ -670,13 +670,14 @@ def many(project: Paths, count: int = 23) -> Store:
 def examples_shown(at: AppTest, side: int = 0) -> pd.DataFrame:
     """The examples a side shows, 0 the left and 1 the right: a row to each, under the headings of their texts.
 
-    Each example is a row of four cells: its score, reference and hypothesis as text, and its audio.
+    Each example is a row of six cells: its score, its reference and hypothesis as the normalizer leaves them,
+    the same two as written, all as text, and its audio.
     """
     expander = [expander for expander in at.expander if expander.label == "Examples"][side]
     headings = [heading.value.strip("*") for heading in expander.markdown]
     texts = [text.value for text in expander.text]
-    rows = [texts[i : i + 3] for i in range(0, len(texts), 3)]
-    return pd.DataFrame(rows, columns=headings[:3])
+    rows = [texts[i : i + 5] for i in range(0, len(texts), 5)]
+    return pd.DataFrame(rows, columns=headings[:5])
 
 
 def page_key(side: str, benchmark_id: str, by: str, system_id: str, value: str, order: str) -> str:
@@ -701,7 +702,7 @@ def test_slices_show_examples_of_a_bin_a_page_at_a_time_with_the_worst_first(pro
     pages = math.ceil(len(every) / to_a_page)
     first_page = examples_shown(healthy(at))
     expander = [expander for expander in at.expander if expander.label == "Examples"][0]
-    assert [heading.value for heading in expander.markdown] == ["**WER (%)**", "**reference**", "**hypothesis**", "**audio**"]
+    assert [heading.value for heading in expander.markdown] == ["**WER (%)**", "**reference**", "**hypothesis**", "**reference as written**", "**hypothesis as written**", "**audio**"]
     assert list(first_page["WER (%)"]) == every[:to_a_page]
     # The reference and what the model wrote for it.
     assert set(first_page["reference"]) == {"alpha beta gamma delta"}
@@ -747,6 +748,16 @@ def test_examples_show_the_texts_as_the_chosen_normalizer_leaves_them(project):
     # As written, case and the question mark count, and so does a number spelt out: only "it" is the same.
     assert (example["reference"], example["hypothesis"], example["WER (%)"]) == ("Is it twenty five?", "is it 25", "75.00")
     assert "as the verbatim normalizer leaves them" in page_text(at)
+
+
+def test_examples_show_the_texts_as_written_beside_the_normalized_ones(project):
+    at = open_page("Slices")
+    at.number_input(key="slices_bins").set_value(10)  # each length is a bin of its own
+    at.selectbox(key="slices_normalizer").set_value("leaderboard").run()
+    at.selectbox(key="slices_left_examples_value").set_value("2").run()
+    [example] = examples_shown(healthy(at)).to_dict("records")
+    assert (example["reference"], example["hypothesis"]) == ("is it 25", "is it 25")
+    assert (example["reference as written"], example["hypothesis as written"]) == ("Is it twenty five?", "is it 25")
 
 
 def test_an_example_whose_audio_is_on_disk_can_be_played(project):

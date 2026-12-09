@@ -153,6 +153,13 @@ def test_examples_show_the_texts_as_the_normalizer_leaves_them(store, paths):
     assert (row["reference"], row["hypothesis"], row["score"]) == ("is it twenty five", "is it 25", 50.0)
 
 
+def test_examples_also_show_the_texts_as_written(store, paths):
+    # Whatever the normalizer, the texts as written are given beside the ones the score compares.
+    [row], _ = examples(store, paths, by="alphanumeric", value="true")
+    assert (row["reference_as_written"], row["hypothesis_as_written"]) == ("is it twenty five", "is it 25")
+    assert row["reference"] == "is it 25"
+
+
 def test_examples_of_a_bin_that_is_not_there_are_none(store, paths):
     assert examples(store, paths, by="duration", bins=2, value="no such bin") == ([], 0)
 
