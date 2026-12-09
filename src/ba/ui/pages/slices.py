@@ -3,7 +3,7 @@
 Two premade slices side by side, each of a benchmark of its own, with a line per model. A
 number is cut into bins, drawn where their test cases are, so the higher values are further right.
 Under each chart are the numbers behind it, and examples: the test cases of any one bin, ten
-at a time, each with its reference and what a model wrote for it.
+at a time, each with its reference, what a model wrote for it, and its audio to play.
 """
 
 from __future__ import annotations
@@ -106,10 +106,27 @@ def examples(
         f"{start + 1} to {start + len(shown)} of {in_all:,} test cases, by each one's own {metric}. "
         f"The texts are shown as the {shared.normalizer_id} normalizer leaves them, which is what the score compares."
     )
-    table = []
+    # A row to each test case, so each can have its own player. A table cannot hold one.
+    widths = [1, 3, 3, 3]
+    header = st.columns(widths)
+    header[0].markdown(f"**{metric} (%)**")
+    header[1].markdown("**reference**")
+    header[2].markdown("**hypothesis**")
+    header[3].markdown("**audio**")
     for row in shown:
-        table.append({f"{metric} (%)": f"{row['score']:.2f}", "reference": row["reference"], "hypothesis": row["hypothesis"]})
-    page.wrapped_table(table)
+        score_cell, reference_cell, hypothesis_cell, audio_cell = st.columns(widths)
+        score_cell.text(f"{row['score']:.2f}")
+        reference_cell.text(row["reference"])
+        hypothesis_cell.text(row["hypothesis"])
+        if row["audio_path"] is None:
+            audio_cell.caption("No audio: run ba fetch --audio")
+            continue
+        audio = project.paths.audio / row["audio_path"]
+        if audio.is_file():
+            audio_cell.audio(str(audio))
+        else:
+            audio_cell.caption("Audio not found on disk")
+        audio_cell.caption(row["audio_path"])
 
 
 def side(project: page.Project, key: str, opens_on: str, offered: list[str], shared: Shared) -> None:

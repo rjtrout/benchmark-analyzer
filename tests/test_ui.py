@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
+import soundfile as sf
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
@@ -666,6 +667,18 @@ def many(project: Paths, count: int = 23) -> Store:
     return store
 
 
+def examples_shown(at: AppTest, side: int = 0) -> pd.DataFrame:
+    """The examples a side shows, 0 the left and 1 the right: a row to each, under the headings of their texts.
+
+    Each example is a row of four cells: its score, reference and hypothesis as text, and its audio.
+    """
+    expander = [expander for expander in at.expander if expander.label == "Examples"][side]
+    headings = [heading.value.strip("*") for heading in expander.markdown]
+    texts = [text.value for text in expander.text]
+    rows = [texts[i : i + 3] for i in range(0, len(texts), 3)]
+    return pd.DataFrame(rows, columns=headings[:3])
+
+
 def page_key(side: str, benchmark_id: str, by: str, system_id: str, value: str, order: str) -> str:
     """The key of an examples panel's page number: it belongs to what the panel shows."""
     return f"slices_{side}_examples_page_{benchmark_id}_{by}_{system_id}_{value}_{order}"
@@ -686,8 +699,9 @@ def test_slices_show_examples_of_a_bin_a_page_at_a_time_with_the_worst_first(pro
     written = [""] * 4 + ["alpha"] * 4 + ["alpha beta"] * 5 + ["alpha beta gamma"] * 5 + ["alpha beta gamma delta"] * 5
     to_a_page = slices.EXAMPLES
     pages = math.ceil(len(every) / to_a_page)
-    first_page = healthy(at).table[0].value
-    assert list(first_page.columns) == ["WER (%)", "reference", "hypothesis"]
+    first_page = examples_shown(healthy(at))
+    expander = [expander for expander in at.expander if expander.label == "Examples"][0]
+    assert [heading.value for heading in expander.markdown] == ["**WER (%)**", "**reference**", "**hypothesis**", "**audio**"]
     assert list(first_page["WER (%)"]) == every[:to_a_page]
     # The reference and what the model wrote for it.
     assert set(first_page["reference"]) == {"alpha beta gamma delta"}
@@ -696,7 +710,7 @@ def test_slices_show_examples_of_a_bin_a_page_at_a_time_with_the_worst_first(pro
     page = at.number_input(key=page_key("left", "urgent-clean", "duration", FIRST, "5", "Highest first"))
     assert (page.min, page.max, page.value) == (1, pages, 1)
     page.set_value(pages).run()
-    last_page = healthy(at).table[0].value
+    last_page = examples_shown(healthy(at))
     assert list(last_page["WER (%)"]) == every[to_a_page * (pages - 1) :]
     assert f"{to_a_page * (pages - 1) + 1} to 23 of 23 test cases" in page_text(at)
 
@@ -709,19 +723,19 @@ def test_examples_follow_the_bucket_the_order_and_the_model(project):
     low, high = healthy(at).selectbox(key="slices_left_examples_value").options
     assert low.startswith("1.00 to") and high.endswith("9.00")
     # The lower bin, the first model: one word of four is wrong in one test case, and "twenty five" is 25 in the other.
-    examples = at.table[0].value
+    examples = examples_shown(at)
     assert list(examples["WER (%)"]) == ["25.00", "0.00"]
     assert list(examples["reference"]) == ["alpha beta gamma delta", "is it 25"] and list(examples["hypothesis"]) == ["alpha bravo gamma delta", "is it 25"]
     at.selectbox(key="slices_left_examples_value").set_value(high).run()
-    assert list(healthy(at).table[0].value["WER (%)"]) == ["33.33", "25.00"]
+    assert list(examples_shown(healthy(at))["WER (%)"]) == ["33.33", "25.00"]
     at.radio(key="slices_left_examples_order").set_value("Lowest first").run()
-    assert list(healthy(at).table[0].value["WER (%)"]) == ["25.00", "33.33"]
+    assert list(examples_shown(healthy(at))["WER (%)"]) == ["25.00", "33.33"]
     at.selectbox(key="slices_left_examples_model").set_value(SECOND).run()
-    examples = healthy(at).table[0].value
+    examples = examples_shown(healthy(at))
     assert list(examples["WER (%)"]) == ["33.33", "50.00"] and list(examples["hypothesis"]) == ["epsilon zeta eta theta", "theta iota"]
     # The other side has examples of its own, untouched by these choices.
     assert (at.selectbox(key="slices_right_examples_model").value, at.radio(key="slices_right_examples_order").value) == other_side
-    assert len(at.table) == 2
+    assert len(examples_shown(at, side=1)) > 0
 
 
 def test_examples_show_the_texts_as_the_chosen_normalizer_leaves_them(project):
@@ -729,10 +743,32 @@ def test_examples_show_the_texts_as_the_chosen_normalizer_leaves_them(project):
     at.number_input(key="slices_bins").set_value(10)  # more bins than there are lengths: each length is a bin
     at.selectbox(key="slices_normalizer").set_value("verbatim").run()
     at.selectbox(key="slices_left_examples_value").set_value("2").run()
-    [example] = healthy(at).table[0].value.to_dict("records")
+    [example] = examples_shown(healthy(at)).to_dict("records")
     # As written, case and the question mark count, and so does a number spelt out: only "it" is the same.
     assert (example["reference"], example["hypothesis"], example["WER (%)"]) == ("Is it twenty five?", "is it 25", "75.00")
     assert "as the verbatim normalizer leaves them" in page_text(at)
+
+
+def test_an_example_whose_audio_is_on_disk_can_be_played(project):
+    # The first test case's audio is fetched; the other three have none.
+    store = Store(project)
+    test_cases = store.test_cases.read("ami-cleaned")
+    test_cases[0].audio_path = "ami_cleaned/first.wav"
+    store.test_cases.write("ami-cleaned", test_cases)
+    (project.audio / "ami_cleaned").mkdir(parents=True)
+    sf.write(project.audio / "ami_cleaned" / "first.wav", np.zeros(1600), 16000)
+    st.cache_data.clear()
+
+    at = open_page("Slices")
+    at.number_input(key="slices_bins").set_value(10).run()  # each length is a bin of its own
+    at.selectbox(key="slices_left_examples_value").set_value("1").run()
+    expander = [expander for expander in healthy(at).expander if expander.label == "Examples"][0]
+    assert len(expander.get("audio")) == 1
+    assert "ami_cleaned/first.wav" in [caption.value for caption in expander.caption]
+    at.selectbox(key="slices_left_examples_value").set_value("2").run()
+    expander = [expander for expander in healthy(at).expander if expander.label == "Examples"][0]
+    assert len(expander.get("audio")) == 0
+    assert "No audio: run ba fetch --audio" in [caption.value for caption in expander.caption]
 
 
 def test_examples_are_of_a_model_that_is_switched_on(project):

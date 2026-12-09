@@ -107,11 +107,6 @@ def legend(colours: dict[str, str]) -> None:
     st.html(f'<div style="font-size:0.85rem;line-height:1.9">{" &nbsp; ".join(chips)}</div>')
 
 
-def wrapped_table(rows: Sequence[dict[str, Any]]) -> None:
-    """A table to read: every cell is shown whole, on as many lines as it takes."""
-    st.table(pd.DataFrame(list(rows)))
-
-
 def table(rows: Sequence[dict[str, Any]], *, decimals: Sequence[str] = ()) -> None:
     """A table of rows. ``decimals`` columns show two decimals."""
     data = pd.DataFrame(list(rows))

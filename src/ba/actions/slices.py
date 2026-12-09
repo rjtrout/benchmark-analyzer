@@ -176,7 +176,7 @@ def examples(
     start: int = 0,
     count: int = EXAMPLES,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Test cases of one bin or value of a slice, each with its score and the two texts it compares.
+    """Test cases of one bin or value of a slice, each with its score, the two texts it compares and its audio file.
 
     ``value`` names the bin or value, as a row of ``slice_run`` does. Its test cases are put
     in the order of their own score, the highest first unless told otherwise, and ``count``
@@ -192,6 +192,9 @@ def examples(
 
     references = normalized_references(store, run.benchmark_id, normalizer)
     hypotheses = normalized_hypotheses(store, run, normalizer)
+    audio_paths = {}  # each test case's audio file, relative to data/audio; none until the audio is fetched
+    for test_case in store.test_cases.read(run.benchmark_id):
+        audio_paths[test_case.test_case_id] = test_case.audio_path
     found = []
     for row in shown:
         test_case_id = row["test_case_id"]
@@ -201,6 +204,7 @@ def examples(
                 "score": 100.0 * error_rate(row),
                 "reference": references[test_case_id],
                 "hypothesis": hypotheses[test_case_id],
+                "audio_path": audio_paths[test_case_id],
             }
         )
     return found, len(rows)
