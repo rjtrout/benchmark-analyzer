@@ -37,6 +37,7 @@ class Shared:
     normalizer_id: str
     bins: int
     system_ids: list[str]
+    agreement: str | None = None  # "only", "without", or None for every test case
 
 
 def examples(
@@ -46,6 +47,7 @@ def examples(
     benchmark_id: str,
     rows: queries.Rows,
     shared: Shared,
+    models: tuple[str, ...],
 ) -> None:
     """One model's test cases of one bin or value of the slice, ten at a time.
 
@@ -101,6 +103,8 @@ def examples(
         value,
         ORDERS[order],
         start,
+        shared.agreement,
+        models,
     )
 
     metric = METRIC_NAMES[shared.metric_id]
@@ -162,7 +166,15 @@ def find(project: page.Project, key: str, benchmark_id: str) -> str | None:
     return st.selectbox(label, found, key=f"slices_{key}_found")
 
 
-def places(project: page.Project, by: str, benchmark_id: str, rows: queries.Rows, shared: Shared, test_case_id: str) -> dict[str, dict]:
+def places(
+    project: page.Project,
+    by: str,
+    benchmark_id: str,
+    rows: queries.Rows,
+    shared: Shared,
+    test_case_id: str,
+    models: tuple[str, ...],
+) -> dict[str, dict]:
     """Where a test case sits in each drawn model's slice. A model with no score for it is left out."""
     found = {}
     for system_id in unique(row["system"] for row in rows):
@@ -176,6 +188,8 @@ def places(project: page.Project, by: str, benchmark_id: str, rows: queries.Rows
             by,
             shared.bins,
             test_case_id,
+            shared.agreement,
+            models,
         )
         if place is not None:
             found[system_id] = place
@@ -255,6 +269,7 @@ def side(project: page.Project, key: str, opens_on: str, offered: list[str], sha
         by,
         shared.bins,
         shared.agg,
+        shared.agreement,
     )
     if missing:
         st.info(f"Semantic error is not computed yet for {len(missing)} of these models. Compute it on the Results page, or with `ba semantic`.")
@@ -262,11 +277,12 @@ def side(project: page.Project, key: str, opens_on: str, offered: list[str], sha
         return
 
     y_title = f"{METRIC_NAMES[shared.metric_id]}, {shared.agg} (%)"
+    models = tuple(run.system_id for run in runs)  # the models that must agree, for the agreement choice"
     # The test case that was found, in each model's slice, and where the chart marks it: at its own value.
     placed = {}
     marked = None
     if test_case_id is not None:
-        placed = places(project, by, benchmark_id, rows, shared, test_case_id)
+        placed = places(project, by, benchmark_id, rows, shared, test_case_id, models)
     for place in placed.values():
         if place["field"] is not None:
             marked = place["field"] if by not in FLAGS else place["value"]
@@ -301,7 +317,7 @@ def side(project: page.Project, key: str, opens_on: str, offered: list[str], sha
     with st.expander("The numbers"):
         page.table(numbers, decimals=[y_title])
     with st.expander("Examples"):
-        examples(project, key, by, benchmark_id, rows, shared)
+        examples(project, key, by, benchmark_id, rows, shared, models)
 
 
 def main() -> None:
@@ -334,7 +350,8 @@ def main() -> None:
     if not system_ids:
         st.info("Pick at least one model.")
         return
-    shared = Shared(metric_id=metric_id, agg=agg, normalizer_id=normalizer_id, bins=int(bins), system_ids=system_ids)
+    agreement = controls.usable_agreement(controls.pick_agreement(st, "slices"), system_ids)
+    shared = Shared(metric_id=metric_id, agg=agg, normalizer_id=normalizer_id, bins=int(bins), system_ids=system_ids, agreement=agreement)
 
     # One legend for the two charts.
     colours = controls.model_colours(project)

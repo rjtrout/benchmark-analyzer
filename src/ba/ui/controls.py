@@ -18,6 +18,12 @@ from ba.ui.page import CACHE, Project, open_project
 
 # What the metric control shows -> the metric's id.
 METRICS = {"WER": "wer", "CER": "cer", "Semantic error": "semantic"}
+# What the agreement control shows -> what it asks the scores for: see ``actions/agreement.py``.
+AGREEMENTS = {
+    "All test cases": None,
+    "Only where the models agree against the reference": "only",
+    "Without those": "without",
+}
 # What the fields control shows -> the metadata fields of that kind, each with what it is.
 SOURCES = {"Given": GIVEN, "Derived": DERIVED}
 
@@ -102,6 +108,7 @@ class Choices:
     system_ids: list[str]
     metric_id: str | None = None  # on a page where the metric is picked
     normalizer_id: str | None = None  # on a page where the normalizer is picked
+    agreement: str | None = None  # "only", "without", or None for every test case
 
 
 def _held(key: str, offered: Sequence[str]) -> None:
@@ -140,6 +147,29 @@ def pick_aggregation(column: Any, key: str) -> str:
         index=offered.index("overall"),
         help="mean and median are over test cases. overall is all errors over all reference words.",
     )
+
+
+def pick_agreement(column: Any, key: str) -> str | None:
+    """Which test cases the scores are over: all of them, only those where the models agree against the reference, or the rest."""
+    label = column.radio(
+        "Test cases",
+        list(AGREEMENTS),
+        key=f"{key}_agreement",
+        horizontal=True,
+        help=(
+            "Where every model switched on wrote the same, under the normalizer being scored, and the reference says "
+            "something else, the reference is the likely fault. Score only those test cases, or leave them out."
+        ),
+    )
+    return AGREEMENTS[label]
+
+
+def usable_agreement(agreement: str | None, system_ids: Sequence[str]) -> str | None:
+    """The agreement choice, if there are models enough to agree. With fewer than two it says so and is set aside."""
+    if agreement is not None and len(system_ids) < 2:
+        st.info("Agreement needs at least two models switched on, so every test case is shown.")
+        return None
+    return agreement
 
 
 def pick_models(project: Project, key: str) -> list[str]:
@@ -187,12 +217,14 @@ def choose(project: Project, key: str, *, first: str = "metric") -> Choices:
     benchmark_ids = three.multiselect("Benchmarks", offered, default=offered, key=f"{key}_benchmarks")
 
     system_ids = pick_models(project, key)
+    agreement = usable_agreement(pick_agreement(st, key), system_ids)
     return Choices(
         agg=agg,
         benchmark_ids=list(benchmark_ids),
         system_ids=system_ids,
         metric_id=metric_id,
         normalizer_id=normalizer_id,
+        agreement=agreement,
     )
 
 

@@ -589,6 +589,61 @@ def test_slice_puts_every_model_of_a_benchmark_in_the_benchmarks_table(fetched):
     assert test_cases[0] == "toy-cases" and [row.split()[:2] for row in test_cases[3:]] == [["alpha", "false"], ["alpha", "true"], ["beta", "false"], ["beta", "true"]]
 
 
+# ── agreement: the test cases where the models agree, and the reference says something else ───────
+
+
+@pytest.fixture
+def agreeing(fetched):
+    """Beta now writes "alpha beta gama" for c0, as alpha does: both agree, and the reference says "gamma"."""
+    store = Store(fetched)
+    run = Run("lab/beta", "toy-cases")
+    written = store.hypotheses.read(run)
+    written["toy_cases/c0"] = "alpha beta gama"
+    store.hypotheses.write(run, written)
+    return fetched
+
+
+ONLY_SAID = "Only the test cases where the models agree with one another and not with the reference."
+WITHOUT_SAID = "Without the test cases where the models agree with one another and not with the reference."
+
+
+def test_score_can_be_of_the_agreed_test_cases_only_or_of_the_rest(agreeing):
+    result = invoke("score", "--normalizer", "leaderboard", "--benchmark", "toy-cases", "--only-agreement-queries")
+    assert result.exit_code == 0, result.output
+    said, _, (title, _, _, *rows) = blocks(result.output)
+    assert said == [ONLY_SAID]
+    # c0 alone: one word of three wrong, for each model.
+    assert [row.split()[:2] + row.split()[-1:] for row in rows] == [["alpha", "1", "33.33"], ["beta", "1", "33.33"]]
+    result = invoke("score", "--normalizer", "leaderboard", "--benchmark", "toy-cases", "--no-agreement-queries")
+    said, _, (title, _, _, *rows) = blocks(result.output)
+    assert said == [WITHOUT_SAID]
+    # c1 and c3: alpha is right in both, and beta leaves out two words of each.
+    assert [row.split()[:2] + row.split()[-1:] for row in rows] == [["alpha", "2", "0.00"], ["beta", "2", "66.67"]]
+
+
+def test_ablate_and_slice_take_the_agreement_choice_too(agreeing):
+    result = invoke("ablate", "--benchmark", "toy-cases", "--only-agreement-queries")
+    assert result.exit_code == 0, result.output
+    assert ONLY_SAID in result.output
+    first_row = blocks(result.output)[-1][3].split()
+    assert first_row == ["all", "families", "on", "33.33", "33.33"]
+    result = invoke("slice", "--by", "alphanumeric", "--benchmark", "toy-cases", "--only-agreement-queries")
+    assert result.exit_code == 0, result.output
+    assert ONLY_SAID in result.output
+    *_, (title, _, _, *rows) = [block for block in blocks(result.output) if block[0] == "toy-cases"]
+    assert [row.split() for row in rows] == [["alpha", "false", "1", "3", "33.33"], ["beta", "false", "1", "3", "33.33"]]
+
+
+def test_the_two_agreement_choices_cannot_be_given_together(agreeing):
+    result = invoke("score", "--only-agreement-queries", "--no-agreement-queries")
+    assert result.exit_code == 1 and "not both" in result.output
+
+
+def test_agreement_needs_two_models(agreeing):
+    result = invoke("score", "--system", "alpha", "--benchmark", "toy-cases", "--only-agreement-queries")
+    assert result.exit_code == 1 and "at least two models" in result.output
+
+
 # ── clearing what was worked out here ────────────────────────────────────────────────────
 
 

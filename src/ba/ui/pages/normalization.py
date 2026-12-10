@@ -33,11 +33,12 @@ def family_heatmap(
     metric_id: str,
     agg: str,
     combine_benchmarks: bool,
+    agreement: str | None = None,
 ) -> None:
-    """The heatmap of what each rule family of one normalizer is worth."""
+    """The heatmap of what each rule family of one normalizer is worth, over the test cases the agreement choice keeps."""
     # A model and benchmark not scored yet under each family is scored now, once for each family, and saved.
     with st.spinner(f"Working out what each rule family of {normalizer_id} helps ..."):
-        rows = queries.ablation_rows(project, runs, normalizer_id, metric_id, agg)
+        rows = queries.ablation_rows(project, runs, normalizer_id, metric_id, agg, agreement)
     if metric_id == "semantic" and not rows:
         st.info(f"Semantic error is not computed for the rule families of `{normalizer_id}` yet. Compute it with: `ba semantic --families`")
         return
@@ -55,7 +56,7 @@ def family_heatmap(
         st.info(str(exc))
 
 
-def families(project: page.Project, runs: list[Run], metric_id: str, agg: str) -> None:
+def families(project: page.Project, runs: list[Run], metric_id: str, agg: str, agreement: str | None = None) -> None:
     """What each rule family is worth: a heatmap for the leaderboard's rules, and under it one for our own."""
     st.subheader("What each rule family helps")
     st.caption(
@@ -69,7 +70,7 @@ def families(project: page.Project, runs: list[Run], metric_id: str, agg: str) -
     )
     for normalizer_id, what in MADE_OF_FAMILIES.items():
         st.markdown(f"**`{normalizer_id}`**: {what}.")
-        family_heatmap(project, runs, normalizer_id, metric_id, agg, combine_benchmarks)
+        family_heatmap(project, runs, normalizer_id, metric_id, agg, combine_benchmarks, agreement)
 
 
 def main() -> None:
@@ -84,7 +85,7 @@ def main() -> None:
 
     if choices.metric_id == "semantic":
         compare.semantic_panel(project, runs, "normalization")
-    rows = queries.normalizer_rows(project, runs, choices.metric_id, choices.agg)
+    rows = queries.normalizer_rows(project, runs, choices.metric_id, choices.agg, choices.agreement)
     compare.draw(
         project,
         rows,
@@ -94,7 +95,7 @@ def main() -> None:
         choices=choices,
         y_title=f"{METRIC_NAMES[choices.metric_id]}, {choices.agg} (%)",
     )
-    families(project, runs, choices.metric_id, choices.agg)
+    families(project, runs, choices.metric_id, choices.agg, choices.agreement)
 
 
 with page.guard():

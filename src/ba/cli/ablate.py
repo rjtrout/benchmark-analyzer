@@ -10,7 +10,10 @@ from ba.actions import ablation
 from ba.cli.common import (
     NOTHING,
     BenchmarkOption,
+    NoAgreementOption,
+    OnlyAgreementOption,
     SystemOption,
+    agreement_of,
     guard,
     runs_of,
     setup,
@@ -33,21 +36,25 @@ def ablate(
         bool,
         typer.Option("--recompute", help="Work it out again from the transcripts as written, even where it is saved."),
     ] = False,
+    only_agreement: OnlyAgreementOption = False,
+    no_agreement: NoAgreementOption = False,
 ) -> None:
     """Switch each rule family of a normalizer off in turn and show how the score moves.
 
     The own normalizer is the leaderboard's rules and four more of ours. A family switched
     off is a normalizer like any other. Its scores are counted once for each model and
     benchmark, and saved. After that they are read, for any aggregation. Semantic error is
-    read too, once `ba semantic --families` has computed it.
+    read too, once `ba semantic --families` has computed it. With an agreement option, each
+    variant decides the agreed test cases under its own rules.
     """
     with guard():
         _, cfg, store = setup()
+        agreement = agreement_of(only_agreement, no_agreement)
         runs = runs_of(store, cfg, system, benchmark)
         if not runs:
             typer.echo(NOTHING)
             return
-        family_table = ablation.ablate(store, runs, normalizer, metric, agg, recompute=recompute)
+        family_table = ablation.ablate(store, runs, normalizer, metric, agg, recompute=recompute, agreement=agreement)
         if not family_table:
             # Word and character errors are counted as they are asked for, so it is semantic error that is not there.
             typer.echo(f"Semantic error is not computed for the rule families of {normalizer} yet. Compute it with: ba semantic --normalizer {normalizer} --families")

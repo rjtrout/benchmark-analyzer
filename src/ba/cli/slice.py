@@ -7,7 +7,17 @@ from typing import Annotated, Any
 import typer
 
 from ba.actions import scoring, slices
-from ba.cli.common import BenchmarkOption, SystemOption, guard, runs_of, setup, short_names
+from ba.cli.common import (
+    BenchmarkOption,
+    NoAgreementOption,
+    OnlyAgreementOption,
+    SystemOption,
+    agreement_of,
+    guard,
+    runs_of,
+    setup,
+    short_names,
+)
 from ba.normalize.registry import normalizers
 from ba.utils.display_utils import fill, legend, metric_name, table
 from ba.utils.list_utils import unique
@@ -27,22 +37,27 @@ def slice_(
         typer.Option("--bins", help="For a number: how many bins, each holding the same number of test cases."),
     ] = slices.BINS,
     normalizer: Annotated[str, typer.Option("--normalizer")] = "leaderboard",
+    only_agreement: OnlyAgreementOption = False,
+    no_agreement: NoAgreementOption = False,
 ) -> None:
     """Break a score down by a metadata field. Every row shows the test cases and words behind it."""
     with guard():
         paths, cfg, store = setup()
         chosen = normalizers(paths).get(normalizer)
         brief = short_names(cfg)
+        agreement = agreement_of(only_agreement, no_agreement)
+        runs = runs_of(store, cfg, system, benchmark)
 
         tables: dict[str, list[list[Any]]] = {}  # each benchmark's rows
         shown = []  # the models with a row in some table
         left_out = []  # what has nothing to break down, and why
-        for run in runs_of(store, cfg, system, benchmark):
+        for run in runs:
             if store.test_cases.scored_per_session(run.benchmark_id):
                 left_out.append(run.benchmark_id)  # scored per session: there is no test case to slice by
                 continue
             try:
-                sliced = slices.slice_run(store, run, chosen, metric, by, bins, agg)
+                models_here = [other.system_id for other in runs if other.benchmark_id == run.benchmark_id]
+                sliced = slices.slice_run(store, run, chosen, metric, by, bins, agg, agreement=agreement, system_ids=models_here)
             except scoring.NotComputedError:
                 left_out.append(f"{run.benchmark_id} (no {metric} yet for {run.system_id})")
                 continue

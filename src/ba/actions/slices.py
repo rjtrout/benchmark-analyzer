@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from ba.actions import agreement as agreement_
 from ba.actions.normalization import normalized_hypotheses, normalized_references
 from ba.actions.scoring import score
 from ba.aggregations.aggregations import error_rate
@@ -82,14 +83,21 @@ def _groups(
     metric_id: str,
     by: str,
     bins: int,
+    agreement: str | None = None,
+    system_ids: list[str] | None = None,
 ) -> list[Group]:
     """A run's scored test cases, put into the bins of a number or the values of a flag.
 
     The groups come in rising order: a number's bins from the lowest, a flag's false and
     then true. Test cases with no value for the field are the last group. A group that
-    holds no test case is left out.
+    holds no test case is left out. ``agreement`` keeps only the test cases where the models
+    of ``system_ids`` agree against the reference, with "only", or leaves them out, with
+    "without": see ``agreement.py``.
     """
     kept = score(store, run, normalizer, metric_id)
+    if agreement is not None:
+        agreed_ids = agreement_.agreed(store, run.benchmark_id, system_ids or [], normalizer)
+        kept = agreement_.kept(kept, agreed_ids, agreement)
     values = {}  # each test case's value for the field
     for test_case in store.test_cases.read(run.benchmark_id):
         values[test_case.test_case_id] = getattr(test_case, by)
@@ -138,6 +146,8 @@ def slice_run(
     by: str = "duration",
     bins: int = BINS,
     agg: str = "overall",
+    agreement: str | None = None,
+    system_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """One row per bin of a number, or per value of a flag: the score and what it rests on.
 
@@ -146,6 +156,7 @@ def slice_run(
     no value for the field come last, counted together. A metric that is not scored with the
     normalizer, such as semantic error, has to be stored already: this reads it, and does not
     compute it. The run is of a benchmark scored per test case: a session has no one value.
+    ``agreement`` and ``system_ids`` choose the test cases as ``_groups`` says.
     """
     # An unknown field or aggregation is an error before any score is read.
     if by not in SLICES:
@@ -153,7 +164,7 @@ def slice_run(
     aggregate = AGGREGATIONS.get(agg)
 
     sliced = []
-    for group in _groups(store, run, normalizer, metric_id, by, bins):
+    for group in _groups(store, run, normalizer, metric_id, by, bins, agreement, system_ids):
         sliced.append(
             {
                 "value": group.label,
@@ -177,6 +188,8 @@ def examples(
     highest_first: bool = True,
     start: int = 0,
     count: int = EXAMPLES,
+    agreement: str | None = None,
+    system_ids: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Test cases of one bin or value of a slice, each with its score, the two texts it compares, the same two as written, and its audio file.
 
@@ -188,7 +201,7 @@ def examples(
     the model wrote them.
     """
     rows = []
-    for group in _groups(store, run, normalizer, metric_id, by, bins):
+    for group in _groups(store, run, normalizer, metric_id, by, bins, agreement, system_ids):
         if group.label == value:
             rows = group.rows
     in_order = sorted(rows, key=error_rate, reverse=highest_first)  # test cases level on score stay in list order
@@ -245,14 +258,16 @@ def place(
     by: str = "duration",
     bins: int = BINS,
     test_case_id: str = "",
+    agreement: str | None = None,
+    system_ids: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Where one test case sits in a run's slice, with what ``examples`` gives of it.
 
     ``value`` is the bin or value it is in, as a row of ``slice_run`` names it, and ``field``
     is its own value for the field: none, if it has no value. Returns None if the run has no
-    score for the test case.
+    score for the test case, or it is left out by ``agreement``.
     """
-    for group in _groups(store, run, normalizer, metric_id, by, bins):
+    for group in _groups(store, run, normalizer, metric_id, by, bins, agreement, system_ids):
         for row in group.rows:
             if row["test_case_id"] != test_case_id:
                 continue

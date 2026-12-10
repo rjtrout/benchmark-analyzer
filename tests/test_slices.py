@@ -211,3 +211,36 @@ def test_a_test_case_with_no_value_for_the_field_is_placed_with_the_others_that_
 
 def test_a_test_case_the_run_has_no_score_for_has_no_place(store, paths):
     assert place(store, paths, by="duration", test_case_id="ami_cleaned/not-there") is None
+
+
+# ── agreement: the test cases where the models agree, and the reference says something else ───────
+
+
+R2 = Run("fake/two", "ami-cleaned")
+# The second model's transcripts. It agrees with the first in test case 1, where both leave out "delta", and in
+# test case 2, where both match the reference under the leaderboard's rules. So only test case 1 is agreed.
+SECOND = ["alpha beta gamma delta", "alpha beta gamma", "is it 25", "something else"]
+BOTH = [R1.system_id, R2.system_id]
+
+
+@pytest.fixture
+def two_models(store) -> Store:
+    store.hypotheses.write(R2, {f"ami_cleaned/{sid}": text for (sid, *_), text in zip(DATA, SECOND, strict=True)})
+    return store
+
+
+def test_a_slice_can_be_of_the_agreed_test_cases_only_or_of_the_rest(two_models, paths):
+    # Every reference is four words long: one bin, "4".
+    [only] = cut(two_models, paths, by="ref_words", agreement="only", system_ids=BOTH)
+    assert (only["value"], only["test_cases"], only["score"]) == ("4", 1, pytest.approx(25.0))
+    [rest] = cut(two_models, paths, by="ref_words", agreement="without", system_ids=BOTH)
+    # The first model's other three: right, right under the leaderboard's rules ("is it 25", three words), and four words wrong.
+    assert (rest["test_cases"], rest["score"]) == (3, pytest.approx(100 * 4 / 11))
+
+
+def test_examples_and_a_found_test_case_follow_the_agreement_choice(two_models, paths):
+    found, in_all = examples(two_models, paths, by="ref_words", value="4", agreement="only", system_ids=BOTH)
+    assert in_all == 1 and [row["test_case_id"] for row in found] == [f"ami_cleaned/{DATA[1][0]}"]
+    leaderboard = normalizers(paths).get("leaderboard")
+    kept = slices.place(two_models, R1, leaderboard, by="ref_words", test_case_id=f"ami_cleaned/{DATA[1][0]}", agreement="without", system_ids=BOTH)
+    assert kept is None  # it is agreed, so it is left out

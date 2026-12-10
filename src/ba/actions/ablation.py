@@ -45,6 +45,8 @@ def ablate(
     metric_id: str = "wer",
     agg: str = "overall",
     recompute: bool = False,
+    agreement: str | None = None,
+    system_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """The family table of a normalizer: a row per run and variant, with the run's figure and its change.
 
@@ -54,11 +56,15 @@ def ablate(
 
     A run is in the table when it has the metric under every variant. Semantic error is
     only read here, so a run that does not have it for the families yet is left out.
+    ``agreement`` keeps only the agreed test cases, or leaves them out: see ``agreement.py``.
+    Each variant decides them under its own rules, so the test cases kept can differ a little
+    from one variant to the next. ``system_ids`` are the models that must agree, if not the
+    runs' own.
     """
     AGGREGATIONS.get(agg)  # an unknown aggregation is an error before any work is done
     named = variants(store.paths, normalizer_id)
     count_again = recompute and metric_id != "semantic"
-    scored = score_table(store, runs, list(named.values()), [agg], rescore=count_again, metric_ids=[metric_id])
+    scored = score_table(store, runs, list(named.values()), [agg], rescore=count_again, metric_ids=[metric_id], agreement=agreement, system_ids=system_ids)
 
     rows_of_run: dict[str, int] = {}  # run id -> how many of the variants it has a row for
     for row in scored:

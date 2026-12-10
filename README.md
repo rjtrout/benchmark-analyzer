@@ -125,6 +125,24 @@ families.
 WER and CER are counted as the table is asked for. Semantic error is read: `ba semantic
 --families` computes it for each family switched off. This takes ~38 minutes for the 30 variants of the two normalizers.
 
+### Test cases the models agree on
+
+Where every model wrote the same text and the reference says something else, the reference
+is the likely fault. `--only-agreement-queries` scores only those test cases, and
+`--no-agreement-queries` scores without them. Both work on `ba score`, `ba ablate` and
+`ba slice`, and the "Test cases" choice on the Results, Normalization and Slices pages does
+the same.
+
+The texts are compared under the normalizer being scored, among the models chosen, so the
+test cases picked can change with either. At least two models are needed. Nothing is saved:
+the test cases are picked as the scores are read.
+
+```bash
+uv run ba score --normalizer leaderboard --only-agreement-queries
+uv run ba score --normalizer leaderboard --no-agreement-queries --benchmark gigaspeech-cleaned
+uv run ba slice --by duration --benchmark ami-cleaned --only-agreement-queries
+```
+
 ### Clearing saved results and downloads
 
 Everything worked out here is stored under `artifacts/` and read back: the texts as each
@@ -209,12 +227,12 @@ uv run ba test_metadata
 ```
 ba fetch [--system ID] [--benchmark ID] [--audio]
 ba reproduce
-ba score [--system ID] [--benchmark ID] [--normalizer N] [--metric M] [--agg A] [--without FAMILY] [--rescore]
-ba ablate [--system ID] [--benchmark ID] [--normalizer N] [--metric M] [--agg A] [--recompute]
+ba score [--system ID] [--benchmark ID] [--normalizer N] [--metric M] [--agg A] [--without FAMILY] [--rescore] [--only-agreement-queries | --no-agreement-queries]
+ba ablate [--system ID] [--benchmark ID] [--normalizer N] [--metric M] [--agg A] [--recompute] [--only-agreement-queries | --no-agreement-queries]
 ba semantic [--system ID] [--benchmark ID] [--normalizer N] [--families] [--recompute]
 ba metadata [--benchmark ID]
 ba test_metadata
-ba slice --by F [--system ID] [--benchmark ID] [--metric M] [--bins N] [--agg A]
+ba slice --by F [--system ID] [--benchmark ID] [--metric M] [--bins N] [--agg A] [--only-agreement-queries | --no-agreement-queries]
 ba clear scores|leaderboard-scores|test-cases|audio|transcript-files
 ba ui
 ```

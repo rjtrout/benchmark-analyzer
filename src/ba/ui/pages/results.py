@@ -24,7 +24,7 @@ def main() -> None:
     choices, runs = picked
 
     compare.semantic_panel(project, runs, "results")
-    rows = queries.metric_rows(project, runs, choices.normalizer_id, choices.agg)
+    rows = queries.metric_rows(project, runs, choices.normalizer_id, choices.agg, choices.agreement)
     compare.draw(
         project,
         rows,

@@ -11,7 +11,10 @@ from ba.aggregations.registry import AGGREGATIONS
 from ba.cli.common import (
     NOTHING,
     BenchmarkOption,
+    NoAgreementOption,
+    OnlyAgreementOption,
     SystemOption,
+    agreement_of,
     guard,
     runs_of,
     setup,
@@ -97,10 +100,13 @@ def score(
         bool,
         typer.Option("--rescore", help="Score again from the transcripts as written, even where a score is saved."),
     ] = False,
+    only_agreement: OnlyAgreementOption = False,
+    no_agreement: NoAgreementOption = False,
 ) -> None:
     """Score the models' transcripts, with every count beside the number."""
     with guard():
         paths, cfg, store = setup()
+        agreement = agreement_of(only_agreement, no_agreement)
 
         registry = normalizers(paths)
         normalizer_ids = normalizer or registry.ids()
@@ -131,6 +137,7 @@ def score(
             aggregation_ids,
             rescore=rescore,
             metric_ids=metric_ids,
+            agreement=agreement,
         )
         print_scores(rows, aggregation_ids, short_names(cfg), per_session)
         if "semantic" in metric_ids:

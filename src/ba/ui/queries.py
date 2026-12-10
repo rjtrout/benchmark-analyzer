@@ -10,7 +10,7 @@ from typing import Any
 
 import streamlit as st
 
-from ba.actions import ablation, score_summary, scoring, slices
+from ba.actions import ablation, agreement, score_summary, scoring, slices
 from ba.aggregations.aggregations import summarize
 from ba.aggregations.registry import AGGREGATIONS
 from ba.metrics import semantic as semantic_metric
@@ -23,6 +23,24 @@ from ba.utils.list_utils import unique
 Rows = list[dict[str, Any]]
 Progress = Callable[[int, int], None]  # called with how many are done, and how many there are
 
+# ── agreement ────────────────────────────────────────────────────────────────────────────
+
+
+@st.cache_data(**CACHE)
+def _agreed(root: str, stamp: str, benchmark_id: str, normalizer_id: str, models: tuple[str, ...]) -> set[str]:
+    """The test cases of a benchmark where these models all wrote the same and the reference differs."""
+    paths, _, store = open_project(root)
+    return agreement.agreed(store, benchmark_id, list(models), normalizers(paths).get(normalizer_id))
+
+
+def models_on(runs: Sequence[Run]) -> dict[str, tuple[str, ...]]:
+    """Each benchmark's models, among these runs: the models that must agree there."""
+    found: dict[str, tuple[str, ...]] = {}
+    for run in runs:
+        found[run.benchmark_id] = (*found.get(run.benchmark_id, ()), run.system_id)
+    return found
+
+
 # ── scores ───────────────────────────────────────────────────────────────────────────────
 
 
@@ -34,10 +52,14 @@ def _run_scores(
     benchmark_id: str,
     metric_id: str,
     normalizer_ids: tuple[str, ...],
+    agreement_choice: str | None = None,
+    models: tuple[str, ...] = (),
 ) -> Rows:
     """One row per normalizer for a run: the three aggregations and the counts beside them.
 
-    A normalizer with no stored semantic error gets a row with ``missing`` set and no numbers.
+    A normalizer with no stored semantic error gets a row with ``missing`` set and no numbers,
+    and so does one that leaves no test case under ``agreement_choice``. ``models`` are the
+    models that must agree.
     """
     paths, _, store = open_project(root)
     registry = normalizers(paths)
@@ -51,6 +73,13 @@ def _run_scores(
             row["missing"] = True
             out.append(row)
             continue
+        if agreement_choice is not None:
+            agreed = _agreed(root, stamp, benchmark_id, normalizer_id, models)
+            scores = agreement.kept(scores, agreed, agreement_choice)
+            if not scores:
+                row["missing"] = True
+                out.append(row)
+                continue
         row["missing"] = False
         row.update(score_summary.counts(store, run, scores))
         row["ref_units"] = sum(score["n_ref"] for score in scores)
@@ -59,12 +88,24 @@ def _run_scores(
     return out
 
 
-def result_rows(project: Project, runs: Sequence[Run], metric_id: str) -> Rows:
-    """Every chosen run under every normalizer."""
+def result_rows(project: Project, runs: Sequence[Run], metric_id: str, agreement_choice: str | None = None) -> Rows:
+    """Every chosen run under every normalizer, over the test cases ``agreement_choice`` keeps."""
     every_normalizer = tuple(normalizer_ids(project))
+    models = models_on(runs)
     rows: Rows = []
     for run in runs:
-        rows.extend(_run_scores(project.root, project.stamp, run.system_id, run.benchmark_id, metric_id, every_normalizer))
+        rows.extend(
+            _run_scores(
+                project.root,
+                project.stamp,
+                run.system_id,
+                run.benchmark_id,
+                metric_id,
+                every_normalizer,
+                agreement_choice,
+                models[run.benchmark_id],
+            )
+        )
     return rows
 
 
@@ -80,20 +121,20 @@ def _point(row: dict[str, Any], agg: str, series: str, name: str) -> dict[str, A
     }
 
 
-def metric_rows(project: Project, runs: Sequence[Run], normalizer_id: str, agg: str) -> Rows:
+def metric_rows(project: Project, runs: Sequence[Run], normalizer_id: str, agg: str, agreement_choice: str | None = None) -> Rows:
     """One row per run and metric, under one normalizer. A metric that is not computed for a run has no row."""
     out: Rows = []
     for label, metric_id in METRICS.items():
-        for row in result_rows(project, runs, metric_id):
+        for row in result_rows(project, runs, metric_id, agreement_choice):
             if row["normalizer"] == normalizer_id and not row["missing"]:
                 out.append(_point(row, agg, "metric", label))
     return out
 
 
-def normalizer_rows(project: Project, runs: Sequence[Run], metric_id: str, agg: str) -> Rows:
+def normalizer_rows(project: Project, runs: Sequence[Run], metric_id: str, agg: str, agreement_choice: str | None = None) -> Rows:
     """One row per run and normalizer, for one metric."""
     out: Rows = []
-    for row in result_rows(project, runs, metric_id):
+    for row in result_rows(project, runs, metric_id, agreement_choice):
         if not row["missing"]:
             out.append(_point(row, agg, "normalizer", row["normalizer"]))
     return out
@@ -162,22 +203,52 @@ def combined(
 
 
 @st.cache_data(**CACHE)
-def _run_ablation(root: str, stamp: str, system_id: str, benchmark_id: str, normalizer_id: str, metric_id: str, agg: str) -> Rows:
+def _run_ablation(
+    root: str,
+    stamp: str,
+    system_id: str,
+    benchmark_id: str,
+    normalizer_id: str,
+    metric_id: str,
+    agg: str,
+    agreement_choice: str | None = None,
+    models: tuple[str, ...] = (),
+) -> Rows:
     _, _, store = open_project(root)
-    return ablation.ablate(store, [Run(system_id, benchmark_id)], normalizer_id, metric_id, agg)
+    run = Run(system_id, benchmark_id)
+    return ablation.ablate(store, [run], normalizer_id, metric_id, agg, agreement=agreement_choice, system_ids=list(models))
 
 
-def ablation_rows(project: Project, runs: Sequence[Run], normalizer_id: str, metric_id: str, agg: str) -> Rows:
+def ablation_rows(
+    project: Project,
+    runs: Sequence[Run],
+    normalizer_id: str,
+    metric_id: str,
+    agg: str,
+    agreement_choice: str | None = None,
+) -> Rows:
     """What each rule family of a normalizer is worth to each run: one row per run and family.
 
     ``normalizer_id`` is ``own`` or ``leaderboard_split``, the two that are made of families.
     ``change`` is the rise in the error rate, in points, when the family is switched off.
     The larger it is, the more that family helps the score. A run that is not scored yet
-    under a family switched off is scored now, and saved.
+    under a family switched off is scored now, and saved. ``agreement_choice`` keeps the test
+    cases as ``actions/agreement.py`` says.
     """
+    models = models_on(runs)
     out: Rows = []
     for run in runs:
-        family_table = _run_ablation(project.root, project.stamp, run.system_id, run.benchmark_id, normalizer_id, metric_id, agg)
+        family_table = _run_ablation(
+            project.root,
+            project.stamp,
+            run.system_id,
+            run.benchmark_id,
+            normalizer_id,
+            metric_id,
+            agg,
+            agreement_choice,
+            models[run.benchmark_id],
+        )
         if not family_table:
             continue  # semantic error, not computed for the families of this run
         every_family_on = family_table[0]  # the first row is the score itself, and the rest have a family off
@@ -209,10 +280,13 @@ def _run_slices(
     by: str,
     bins: int,
     agg: str,
+    agreement_choice: str | None = None,
+    models: tuple[str, ...] = (),
 ) -> Rows:
     paths, _, store = open_project(root)
     normalizer = normalizers(paths).get(normalizer_id)
-    return slices.slice_run(store, Run(system_id, benchmark_id), normalizer, metric_id, by, bins, agg)
+    run = Run(system_id, benchmark_id)
+    return slices.slice_run(store, run, normalizer, metric_id, by, bins, agg, agreement=agreement_choice, system_ids=list(models))
 
 
 def slice_rows(
@@ -223,8 +297,14 @@ def slice_rows(
     by: str,
     bins: int,
     agg: str,
+    agreement_choice: str | None = None,
 ) -> tuple[Rows, list[str]]:
-    """Each run's score per bin or value of a field, in rising order, and the runs with no such score yet."""
+    """Each run's score per bin or value of a field, in rising order, and the runs with no such score yet.
+
+    ``agreement_choice`` keeps the test cases as ``actions/agreement.py`` says, with the runs'
+    models on each benchmark as the ones that must agree.
+    """
+    models = models_on(runs)
     rows: Rows = []
     missing = []
     for run in runs:
@@ -239,6 +319,8 @@ def slice_rows(
                 by,
                 bins,
                 agg,
+                agreement_choice,
+                models[run.benchmark_id],
             )
         except scoring.NotComputedError:
             missing.append(run.run_id)
@@ -271,6 +353,8 @@ def slice_examples(
     value: str,
     highest_first: bool,
     start: int,
+    agreement_choice: str | None = None,
+    models: tuple[str, ...] = (),
 ) -> Rows:
     """Test cases of one bin or value of a run's slice, from place ``start``: each one's score and the two texts it compares."""
     paths, _, store = open_project(root)
@@ -285,6 +369,8 @@ def slice_examples(
         value,
         highest_first,
         start,
+        agreement=agreement_choice,
+        system_ids=list(models),
     )
     return rows
 
@@ -307,11 +393,14 @@ def slice_place(
     by: str,
     bins: int,
     test_case_id: str,
+    agreement_choice: str | None = None,
+    models: tuple[str, ...] = (),
 ) -> dict[str, Any] | None:
-    """Where one test case sits in a run's slice, with its score and texts. None if the run has no score for it."""
+    """Where one test case sits in a run's slice, with its score and texts. None if the run has no score for it, or it is not kept."""
     paths, _, store = open_project(root)
     normalizer = normalizers(paths).get(normalizer_id)
-    return slices.place(store, Run(system_id, benchmark_id), normalizer, metric_id, by, bins, test_case_id)
+    run = Run(system_id, benchmark_id)
+    return slices.place(store, run, normalizer, metric_id, by, bins, test_case_id, agreement=agreement_choice, system_ids=list(models))
 
 
 # ── metadata fields ──────────────────────────────────────────────────────────────────────

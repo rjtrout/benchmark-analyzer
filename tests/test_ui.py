@@ -855,6 +855,63 @@ def test_a_found_test_case_is_marked_on_a_flag_by_its_value(project):
     assert [row["value"] for row in marked(charts(healthy(at))[0])] == ["true"]
 
 
+# ── agreement: the test cases where the models agree, and the reference says something else ───────
+
+
+def agreeing(project: Paths) -> None:
+    """The second model now leaves out "eta" in the third test case, as the first does: the two agree against the reference."""
+    store = Store(project)
+    run = Run(SECOND, "ami-cleaned")
+    written = store.hypotheses.read(run)
+    written[TEST_CASE_IDS[2]] = "epsilon zeta"
+    store.hypotheses.write(run, written)
+    st.cache_data.clear()
+
+
+def test_results_can_be_of_the_agreed_test_cases_only_or_of_the_rest(project):
+    agreeing(project)
+    at = open_page("Results")
+    at.selectbox(key="results_normalizer").set_value("leaderboard")
+    at.radio(key="results_agg").set_value("overall").run()
+    assert healthy(at).radio(key="results_agreement").value == "All test cases"
+    at.radio(key="results_agreement").set_value("Only where the models agree against the reference").run()
+    [chart] = charts(healthy(at))
+    wer = {r["system"]: (r["value"], r["scored"]) for r in rows_of(chart) if r["metric"] == "WER"}
+    # The third test case alone: "eta" is missing, one word of three, for both models.
+    assert wer == {FIRST: (pytest.approx(100 / 3), 1), SECOND: (pytest.approx(100 / 3), 1)}
+    at.radio(key="results_agreement").set_value("Without those").run()
+    [chart] = charts(healthy(at))
+    assert {r["scored"] for r in rows_of(chart)} == {3}
+
+
+def test_agreement_needs_two_models_on_the_page(project):
+    agreeing(project)
+    at = open_page("Results")
+    at.radio(key="results_agreement").set_value("Only where the models agree against the reference")
+    at.pills(key="results_models").set_value([FIRST]).run()
+    assert "at least two models" in page_text(healthy(at))
+    [chart] = charts(at)
+    assert {r["scored"] for r in rows_of(chart)} == {4}  # every test case, as if the choice were not made
+
+
+def test_the_family_heatmaps_follow_the_agreement_choice(project):
+    agreeing(project)
+    at = open_page("Normalization")
+    at.radio(key="normalization_agreement").set_value("Only where the models agree against the reference").run()
+    healthy(at)
+    assert len(charts(at)) >= 2  # the chart of the normalizers, and the heatmaps under it
+
+
+def test_slices_can_be_of_the_agreed_test_cases_only(project):
+    agreeing(project)
+    at = open_page("Slices")
+    at.radio(key="slices_agreement").set_value("Only where the models agree against the reference").run()
+    left, _ = charts(healthy(at))
+    # One test case is left, in one bin of its own, for each model.
+    assert sorted((r["system"], r["test_cases"]) for r in rows_of(left)) == [(FIRST, 1), (SECOND, 1)]
+    assert list(examples_shown(at)["reference"]) == ["epsilon zeta eta"]
+
+
 # ── Benchmark metadata ───────────────────────────────────────────────────────────────────
 
 

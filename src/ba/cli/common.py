@@ -29,6 +29,22 @@ BenchmarkOption = Annotated[
     typer.Option("--benchmark", help="A benchmark's id. Repeat for several. Default: every benchmark."),
 ]
 
+OnlyAgreementOption = Annotated[
+    bool,
+    typer.Option(
+        "--only-agreement-queries",
+        help="Score only the test cases where the chosen models all wrote the same and the reference says something else: likely faults in the reference.",
+    ),
+]
+
+NoAgreementOption = Annotated[
+    bool,
+    typer.Option(
+        "--no-agreement-queries",
+        help="Score without the test cases where the chosen models all wrote the same and the reference says something else.",
+    ),
+]
+
 
 def get_paths() -> Paths:
     return Paths.discover()
@@ -54,6 +70,22 @@ def guard():
             raise  # the full traceback, for when the one line is not enough
         typer.echo(f"Error: {error_message(exc)}", err=True)
         raise typer.Exit(1) from exc
+
+
+def agreement_of(only: bool, without: bool) -> str | None:
+    """What the two agreement options ask for: "only", "without", or None for every test case.
+
+    Says, above the tables, which test cases the figures are over.
+    """
+    if only and without:
+        raise ValueError("Give --only-agreement-queries or --no-agreement-queries, not both.")
+    if only:
+        typer.echo("Only the test cases where the models agree with one another and not with the reference.\n")
+        return "only"
+    if without:
+        typer.echo("Without the test cases where the models agree with one another and not with the reference.\n")
+        return "without"
+    return None
 
 
 def short_names(cfg: Config) -> dict[str, str]:
