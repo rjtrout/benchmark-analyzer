@@ -167,6 +167,14 @@ It is not given for `earnings22-cleaned`: a whole call is far more text than a s
 uv sync --extra demo
 uv run ba ui
 ```
+
+The Confusion pairs page shows, for one benchmark, each reference word a model wrote another
+word for, and how often: a count for each chosen model, side by side, the most frequent pair
+first. Pick the normalizer the words are under, and how many pairs to show. A confusion pair
+is a substitution in the alignment WER is counted from, so a run has as many as it has
+substitutions. They are worked out from the transcripts when the page asks, and kept until
+the UI is closed.
+
 ## Metadata
 
 Ten fields describe a test case apart from any model's transcript of it. Each is a column
@@ -252,6 +260,7 @@ src/ba/
     ablation.py       what each rule family is worth
     reproduce.py      ours beside the leaderboard's published figures
     slices.py         a score broken down by a metadata field, and the test cases behind a bin
+    confusions.py     the words a model wrote in place of the reference's
     test_metadata.py  tests of the metadata fields, run on the real project by `ba test_metadata`
   metrics/        wer.py, cer.py, semantic.py, and registry.py: the table of metrics
   aggregations/   aggregations.py: mean, median and overall, and summarize. registry.py: the table of them

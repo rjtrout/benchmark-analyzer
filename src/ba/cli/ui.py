@@ -14,7 +14,7 @@ from ba.cli.common import get_paths, guard
 
 
 def ui(port: Annotated[int, typer.Option("--port")] = 8501) -> None:
-    """Open the web UI: results, normalization, slices and benchmark metadata, read from what is stored."""
+    """Open the web UI: results, normalization, slices, benchmark metadata and confusion pairs, read from what is stored."""
     with guard():
         try:
             import streamlit  # noqa: F401

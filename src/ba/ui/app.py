@@ -3,8 +3,8 @@
 Run it with ``ba ui`` or ``streamlit run src/ba/ui/app.py``. It reads the project that
 ``Paths.discover()`` finds: ``$BA_ROOT``, else the repo this file is in.
 
-Four pages: Results, Normalization, Slices and Benchmark metadata. Each page is a script
-that draws the shared sidebar itself, through ``ba.ui.page.frame``.
+Five pages: Results, Normalization, Slices, Benchmark metadata and Confusion pairs. Each
+page is a script that draws the shared sidebar itself, through ``ba.ui.page.frame``.
 """
 
 from __future__ import annotations
@@ -18,5 +18,6 @@ st.navigation(
         st.Page("pages/normalization.py", title="Normalization"),
         st.Page("pages/slices.py", title="Slices"),
         st.Page("pages/metadata.py", title="Benchmark metadata"),
+        st.Page("pages/confusions.py", title="Confusion pairs"),
     ]
 ).run()

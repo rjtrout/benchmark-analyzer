@@ -89,6 +89,21 @@ def test_a_split_compound_is_no_error_where_the_normalizer_forgives_compounds(pa
         assert errors_of(wer.counts(normalizer(split), normalizer(joined), normalizer)) == errors, normalizer_id
 
 
+def test_substitutions_are_the_word_pairs_behind_the_substitution_count():
+    # One word written as another. A word left out or added is no pair.
+    assert wer.substitutions("alpha beta gamma delta", "alpha bravo gamma", PLAIN) == [("beta", "bravo")]
+    assert wer.substitutions("alpha beta", "alpha beta gamma", PLAIN) == []
+    assert wer.substitutions("", "alpha", PLAIN) == [] and wer.substitutions("alpha", "", PLAIN) == []
+    # A compound split in one text and not in the other is the same word where the normalizer forgives it.
+    assert wer.substitutions("the white paper is good", "the whitepaper is bad", FORGIVING) == [("good", "bad")]
+    assert ("white", "whitepaper") in wer.substitutions("the white paper is good", "the whitepaper is bad", PLAIN)
+    # As many pairs as the count the WER is made of, whatever the texts.
+    for reference, transcript in TRICKY:
+        for normalizer in (PLAIN, FORGIVING):
+            pairs = wer.substitutions(reference.lower(), transcript, normalizer)
+            assert len(pairs) == wer.counts(reference.lower(), transcript, normalizer)["n_sub"], (reference, normalizer.id)
+
+
 def test_cer_counts_characters_and_ignores_spaces(paths):
     verbatim = normalizers(paths).get("verbatim")
     counts = METRICS.get("cer")("abc def", "abd  def", verbatim)

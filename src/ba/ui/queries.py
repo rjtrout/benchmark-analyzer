@@ -10,7 +10,7 @@ from typing import Any
 
 import streamlit as st
 
-from ba.actions import ablation, score_summary, scoring, slices
+from ba.actions import ablation, confusions, score_summary, scoring, slices
 from ba.aggregations.aggregations import summarize
 from ba.aggregations.registry import AGGREGATIONS
 from ba.metrics import semantic as semantic_metric
@@ -337,6 +337,48 @@ def field_values(root: str, stamp: str, field_id: str, benchmark_id: str) -> lis
             first_of_session.setdefault(test_case.parent_id, test_case)
         test_cases = list(first_of_session.values())
     return [getattr(test_case, field_id) for test_case in test_cases]
+
+
+# ── confusion pairs ──────────────────────────────────────────────────────────────────────
+
+
+@st.cache_data(**CACHE)
+def _run_confusions(root: str, stamp: str, system_id: str, benchmark_id: str, normalizer_id: str) -> Rows:
+    """A run's confusion pairs."""
+    paths, _, store = open_project(root)
+    return confusions.confusion_pairs(store, Run(system_id, benchmark_id), normalizers(paths).get(normalizer_id))
+
+
+def confusion_rows(
+    project: Project,
+    runs: Sequence[Run],
+    normalizer_id: str,
+    progress: Progress | None = None,
+) -> Rows:
+    """The confusion pairs of runs on one benchmark, side by side.
+
+    One row per pair: the reference word, the word written for it, each run's count of it
+    under ``counts``, by run id, and their ``total``. The most frequent pair over all the
+    runs comes first.
+    """
+    counts_of: dict[tuple[str, str], dict[str, int]] = {}  # (reference word, written word) -> each run's count
+    for done, run in enumerate(runs):
+        if progress:
+            progress(done, len(runs))
+        for pair in _run_confusions(project.root, project.stamp, run.system_id, run.benchmark_id, normalizer_id):
+            words = (pair["reference"], pair["hypothesis"])
+            if words not in counts_of:
+                counts_of[words] = {}
+            counts_of[words][run.run_id] = pair["count"]
+    if progress:
+        progress(len(runs), len(runs))
+
+    rows: Rows = []
+    for (reference_word, written), counts in counts_of.items():
+        rows.append({"reference": reference_word, "hypothesis": written, "counts": counts, "total": sum(counts.values())})
+    # Pairs level on count come in the order of their words, so the order is always the same.
+    rows.sort(key=lambda row: (-row["total"], row["reference"], row["hypothesis"]))
+    return rows
 
 
 # ── semantic error, computed from the page ───────────────────────────────────────────────

@@ -38,6 +38,7 @@ PAGES = {
     "Normalization": "pages/normalization.py",
     "Slices": "pages/slices.py",
     "Benchmark metadata": "pages/metadata.py",
+    "Confusion pairs": "pages/confusions.py",
 }
 SHORT = {"Musci-research/Musci-ASR-qwen-1019-hf": "Musci-ASR-qwen-1019-hf", "salesforce-sovereign-intelligence/SOV-Transcribe-1": "SOV-Transcribe-1"}
 # Two of the models in configs/systems.yaml.
@@ -932,3 +933,59 @@ def test_metadata_counts_a_field_of_the_reference_once_per_session_on_a_set_scor
     assert [(r["test_cases"], r["share"]) for r in rows_of(by_title["ref_words"])] == [(1, 100.0)]  # one call, not three chunks of it
     assert [(r["test_cases"], r["share"]) for r in rows_of(by_title["speaking_rate"])] == [(1, 100.0)]  # and the call's one rate
     assert [(r["test_cases"], r["share"]) for r in rows_of(by_title["duration"])] == [(3, 100.0)]  # a chunk's own length stays per chunk
+
+
+# ── Confusion pairs ──────────────────────────────────────────────────────────────────────
+
+
+def test_confusion_pairs_are_on_a_page_of_their_own_and_not_on_benchmark_metadata(project):
+    at = healthy(open_page("Benchmark metadata"))
+    # The page of the fields has no heading for the pairs, and no control of theirs.
+    assert "Confusion pairs" not in [heading.value for heading in at.subheader]
+    assert "confusions_benchmark" not in [box.key for box in at.selectbox]
+    at = healthy(open_page("Confusion pairs"))
+    assert [title.value for title in at.title] == ["Confusion pairs"]
+
+
+def test_confusion_pairs_are_counted_for_each_chosen_model_on_a_benchmark(project):
+    at = healthy(open_page("Confusion pairs"))
+    assert at.selectbox(key="confusions_benchmark").value == "ami-cleaned" and at.selectbox(key="confusions_normalizer").value == "leaderboard"
+    assert at.pills(key="confusions_models").value == [FIRST, SECOND]
+    pairs = table_with(at, "reference", "hypothesis")
+    # One word was written for another, once: the first model's "bravo" for "beta". A count for each model, side by side.
+    assert pairs.to_dict("records") == [{"reference": "beta", "hypothesis": "bravo", SHORT[FIRST]: 1, SHORT[SECOND]: 0}]
+    assert "1 of 1 pairs" in page_text(at)
+
+
+def test_confusion_pairs_follow_the_normalizer_and_the_models(project):
+    at = open_page("Confusion pairs")
+    at.selectbox(key="confusions_normalizer").set_value("verbatim").run()
+    pairs = table_with(healthy(at), "reference", "hypothesis")
+    # As written, a capital and a number spelt out are words written for others too.
+    assert sorted(zip(pairs["reference"], pairs["hypothesis"], strict=True)) == [("Is", "is"), ("beta", "bravo"), ("twenty", "25")]
+    assert "as the verbatim normalizer leaves them" in page_text(at)
+    at.pills(key="confusions_models").set_value([SECOND]).run()
+    # The second model left words out and added one, and wrote none for another.
+    assert "No word was written for another" in " ".join(i.value for i in healthy(at).info)
+    at.pills(key="confusions_models").set_value([]).run()
+    assert "Pick at least one model" in " ".join(i.value for i in healthy(at).info)
+
+
+def test_confusion_pairs_come_most_frequent_first_and_only_so_many_are_shown(project):
+    # The first model swaps one word in each of eight test cases: the same swap in three of them.
+    references = ["red apple", "red berry", "red cherry", "blue door", "green field", "white goose", "black horse", "pink isle"]
+    written = ["rad apple", "rad berry", "rad cherry", "blew door", "grin field", "wide goose", "block horse", "punk isle"]
+    test_cases = [TestCase(f"urgent2024_clean/u{i}", duration=5.0) for i in range(len(references))]
+    store = save_list(project, "urgent-clean", test_cases, {case.test_case_id: text for case, text in zip(test_cases, references, strict=True)})
+    save_run(store, FIRST, "urgent-clean", written)
+    st.cache_data.clear()
+    at = open_page("Confusion pairs")
+    at.selectbox(key="confusions_benchmark").set_value("urgent-clean").run()
+    pairs = table_with(healthy(at), "reference", "hypothesis")
+    # Only the first model has transcripts of this benchmark, so it is the one column of counts.
+    assert list(pairs.columns) == ["reference", "hypothesis", SHORT[FIRST]]
+    assert pairs.iloc[0].to_dict() == {"reference": "red", "hypothesis": "rad", SHORT[FIRST]: 3}
+    assert list(pairs["reference"])[1:] == ["black", "blue", "green", "pink", "white"] and "6 of 6 pairs" in page_text(at)
+    at.number_input(key="confusions_pairs").set_value(5).run()
+    pairs = table_with(healthy(at), "reference", "hypothesis")
+    assert list(pairs["reference"]) == ["red", "black", "blue", "green", "pink"] and "5 of 6 pairs" in page_text(at)

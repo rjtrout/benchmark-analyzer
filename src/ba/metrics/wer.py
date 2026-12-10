@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from kaldialign import edit_distance
+from kaldialign import align, edit_distance
 
 from ba.normalize.normalizer import Normalizer
+
+NO_WORD = ""  # what the aligner pairs a word with where the other text has none. No real word is empty.
 
 
 def counts(ref: str, hyp: str, normalizer: Normalizer) -> dict[str, int]:
@@ -25,3 +27,23 @@ def counts(ref: str, hyp: str, normalizer: Normalizer) -> dict[str, int]:
         "n_ins": int(result["ins"]),
     }
 
+
+def substitutions(ref: str, hyp: str, normalizer: Normalizer) -> list[tuple[str, str]]:
+    """Each reference word the transcript has another word for: the two of them, in the text's order.
+
+    Both texts are as the normalizer leaves them. The pairs come from the alignment the
+    counts come from, so there are as many as ``n_sub``. A word left out or added is no
+    pair. Nor is a compound that one text splits and the other does not, where the
+    normalizer forgives that.
+    """
+    reference_words = ref.split()
+    transcript_words = hyp.split()
+    aligned = align(reference_words, transcript_words, NO_WORD, merge_compounds=normalizer.forgives_compounds)
+    pairs = []
+    for reference_word, written in aligned:
+        if reference_word == NO_WORD or written == NO_WORD:
+            continue  # a word added, or a word left out
+        if reference_word.replace(" ", "") == written.replace(" ", ""):
+            continue  # the same word, or a compound the aligner joined: it joins the parts with a space
+        pairs.append((reference_word, written))
+    return pairs
